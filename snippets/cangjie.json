@@ -1,0 +1,42 @@
+{
+  "Main function": {
+    "prefix": ["main"],
+    "body": ["main() {", "    ${1:println(\"Hello, Cangjie!\")}", "}$0"],
+    "description": "Cangjie program entry point"
+  },
+  "Function": {
+    "prefix": ["func"],
+    "body": ["func ${1:name}(${2}): ${3:Unit} {", "    $0", "}"],
+    "description": "Define a function"
+  },
+  "Class": {
+    "prefix": ["class"],
+    "body": ["class ${1:Name} {", "    init() {}", "    $0", "}"],
+    "description": "Define a class"
+  },
+  "For loop": {
+    "prefix": ["for"],
+    "body": ["for ${1:i} in ${2:0}..${3:10} {", "    $0", "}"],
+    "description": "Range for loop"
+  },
+  "If statement": {
+    "prefix": ["if"],
+    "body": ["if (${1:condition}) {", "    $0", "} else {", "    ", "}"],
+    "description": "If / else"
+  },
+  "While loop": {
+    "prefix": ["while"],
+    "body": ["while (${1:condition}) {", "    $0", "}"],
+    "description": "While loop"
+  },
+  "Match expression": {
+    "prefix": ["match"],
+    "body": ["match (${1:value}) {", "    case ${2:pattern} => $0", "    case _ => ", "}"],
+    "description": "Match expression"
+  },
+  "Print line": {
+    "prefix": ["println"],
+    "body": ["println(${1:\"value\"})"],
+    "description": "Print a line"
+  }
+}

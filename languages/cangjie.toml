@@ -1,0 +1,40 @@
+id = "cangjie"
+name = "Cangjie"
+extensions = ["cj"]
+line-comment = "//"
+block-comment = ["/*", "*/"]
+indent = { tab-size = 4, insert-spaces = true }
+# ui-mode = "Scala"：OpenIDEA 的双层高亮中，Lezer 层是唯一能着色
+# string/number/comment/operator 的层。Scala 模式用 interpolationParser 包装，
+# 原生支持三引号多行字符串（"""..."""）和字符串内的 // 不被误判为注释，
+# 语法也比 Rust 更接近仓颉（class/var/注解）。
+# 标识符/关键字/类型的精确着色由 cangjie-analyzer 的 semantic tokens 负责。
+ui-mode = "Scala"
+scratch-template = "main() {\n    println(\"Hello, Cangjie!\")\n}\n$END$"
+
+[editing]
+indent-after = [":"]
+dedent-after = ["break", "continue", "return"]
+pairs = ["\"\"\""]
+
+# 一次只运行一个语言服务器（fallback 链，顺序即优先级）。
+# 主 server：tree-sitter analyzer。不写 features = 使用它声明的全部能力
+# （definition / documentSymbol / folding / semanticTokens / diagnostics /
+#  unused-import 灰字 / 以及本插件新增的 workspaceSymbol / references /
+#  documentHighlight / selectionRange / hover / completion）。
+[[language-servers]]
+name = "cangjie-analyzer"
+command = "cangjie-analyzer"
+args = []
+root-markers = ["cjpm.toml"]
+install-hint = "Build cangjie-analyzer from its repository (cargo build --release) and put target/release on PATH."
+
+# 兜底：官方编译器级 LSP，仅当 analyzer 缺失/无法启动时才运行。
+# 不写 features = 保留其全部语义能力；用户也可在设置里临时切到「仅 cangjie-lsp」。
+[[language-servers]]
+name = "cangjie-lsp"
+fallback = true
+command = "LSPServer.exe"
+args = []
+root-markers = ["cjpm.toml"]
+install-hint = "Add <Cangjie SDK>/build-tools/tools/bin to PATH (setup-env.ps1), or install the Cangjie SDK."

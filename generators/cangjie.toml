@@ -1,0 +1,202 @@
+id = "cangjie"
+name = "Cangjie Project"
+group = "Cangjie"
+icon = "icons/cangjie.svg"
+description = "Cangjie project: executable, library (static/dynamic), or HarmonyOS module."
+
+[[fields]]
+id = "kind"
+label = "Project type"
+type = "choice"
+segmented = true
+default = "executable"
+options = [
+  { value = "executable", label = "Executable" },
+  { value = "library", label = "Library" },
+  { value = "ohos", label = "OHOS module" },
+]
+
+# 二级选项：仅当 Project type = Library 时显示，决定 cjpm.toml 的 output-type。
+[[fields]]
+id = "libtype"
+label = "Library type"
+type = "choice"
+segmented = true
+default = "static"
+options = [
+  { value = "static", label = "Static" },
+  { value = "dynamic", label = "Dynamic" },
+]
+visible = { kind = "library" }
+
+# ============================================================
+# Executable: cjpm.toml + src/main.cj + src/greeter.cj
+# 根包名 = 项目名（cjpm init 的默认约定）
+# ============================================================
+[[files]]
+path = "cjpm.toml"
+when = { kind = "executable" }
+content = '''[package]
+  cjc-version = "1.2.1"
+  name = "{{name|ident}}"
+  description = "A Cangjie executable"
+  version = "0.1.0"
+  output-type = "executable"
+  target-dir = ""
+  compile-option = ""
+  override-compile-option = ""
+  link-option = ""
+  package-configuration = {}
+
+[dependencies]
+'''
+
+[[files]]
+path = "src/main.cj"
+when = { kind = "executable" }
+content = '''package {{name|ident}}
+
+main(): Int64 {
+    println("hello world")
+    println(greet("Cangjie"))
+    return 0
+}
+'''
+
+[[files]]
+path = "src/greeter.cj"
+when = { kind = "executable" }
+content = '''package {{name|ident}}
+
+public func greet(who: String): String {
+    return "Hello, ${who}!"
+}
+'''
+
+# ============================================================
+# Library: cjpm.toml + src/lib.cj + src/test/lib_test.cj
+# output-type 由二级选项 libtype 决定（static / dynamic），源码结构相同。
+# 根包名 = 项目名，子包 .test
+# ============================================================
+[[files]]
+path = "cjpm.toml"
+when = { kind = "library" }
+content = '''[package]
+  cjc-version = "1.2.1"
+  name = "{{name|ident}}"
+  description = "A Cangjie library"
+  version = "0.1.0"
+  output-type = "{{libtype}}"
+  target-dir = ""
+  compile-option = ""
+  override-compile-option = ""
+  link-option = ""
+  package-configuration = {}
+
+[dependencies]
+'''
+
+[[files]]
+path = "src/lib.cj"
+when = { kind = "library" }
+content = '''package {{name|ident}}
+
+public func add(a: Int64, b: Int64): Int64 {
+    return a + b
+}
+'''
+
+[[files]]
+path = "src/test/lib_test.cj"
+when = { kind = "library" }
+content = '''package {{name|ident}}.test
+
+import {{name|ident}}.*
+import std.unittest.*
+import std.unittest.testmacro.*
+
+@Test
+func testAdd(): Unit {
+    @Expect(add(1, 2), 3)
+}
+'''
+
+# ============================================================
+# HarmonyOS module: DevEco convention
+# name = ohos_app_cangjie_entry, src-dir = ./src/main/cangjie
+# ============================================================
+[[files]]
+path = "cjpm.toml"
+when = { kind = "ohos" }
+content = '''[package]
+  cjc-version = "1.2.0"
+  name = "ohos_app_cangjie_entry"
+  description = "HarmonyOS Cangjie module"
+  version = "0.1.0"
+  output-type = "dynamic"
+  src-dir = "./src/main/cangjie"
+  target-dir = ""
+  compile-option = "--dy-std"
+  override-compile-option = ""
+  link-option = ""
+  package-configuration = {}
+
+[dependencies]
+
+[target.aarch64-linux-ohos]
+  compile-option = "-B \"${DEVECO_CANGJIE_HOME}/build-tools/third_party/llvm/bin\" -B \"${DEVECO_OH_NATIVE_HOME}/sysroot/usr/lib/aarch64-linux-ohos\" -L \"${DEVECO_OH_NATIVE_HOME}/sysroot/usr/lib/aarch64-linux-ohos\" --sysroot \"${DEVECO_OH_NATIVE_HOME}/sysroot\""
+[target.aarch64-linux-ohos.bin-dependencies]
+    path-option = ["${AARCH64_LIBS}", "${AARCH64_MACRO_LIBS}", "${AARCH64_KIT_LIBS}"]
+    package-option = { }
+'''
+
+[[files]]
+path = "src/main/cangjie/ability_stage.cj"
+when = { kind = "ohos" }
+content = '''package ohos_app_cangjie_entry
+
+import kit.AbilityKit.AbilityStage
+import kit.PerformanceAnalysisKit.Hilog
+
+class MyAbilityStage <: AbilityStage {
+    public override func onCreate(): Unit {
+        Hilog.info(1, "CangjieApp", "MyAbilityStage onCreate")
+    }
+}
+'''
+
+[[files]]
+path = "src/main/cangjie/main_ability.cj"
+when = { kind = "ohos" }
+content = '''package ohos_app_cangjie_entry
+
+import kit.AbilityKit.Want
+import kit.AbilityKit.UIAbility
+import kit.AbilityKit.LaunchParam
+import kit.ArkUI.WindowStage
+import kit.PerformanceAnalysisKit.Hilog
+
+class MainAbility <: UIAbility {
+    public override func onCreate(want: Want, launchParam: LaunchParam): Unit {
+        Hilog.info(1, "CangjieApp", "MainAbility onCreate")
+    }
+
+    public override func onWindowStageCreate(windowStage: WindowStage): Unit {
+        Hilog.info(1, "CangjieApp", "MainAbility onWindowStageCreate")
+    }
+
+    public override func onDestroy(): Unit {
+        Hilog.info(1, "CangjieApp", "MainAbility onDestroy")
+    }
+}
+'''
+
+[[files]]
+path = "src/main/cangjie/module_entry_entry.cj"
+when = { kind = "ohos" }
+content = '''package ohos_app_cangjie_entry
+
+import kit.AbilityKit.AbilityStage
+
+let ENTRY_STAGE_REGISTER_RESULT = AbilityStage.registerCreator("entry", {=> MyAbilityStage()})
+'''

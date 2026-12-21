@@ -1,0 +1,43 @@
+id = "reddy.cangjie"
+name = "Cangjie Language Support"
+version = "0.1.0"
+description = "仓颉语言支持：项目与文件模板、语法高亮、LSP 诊断与智能补全。"
+authors = ["reddy"]
+engines.openidea = "^1.24"
+categories = ["languages"]
+icon = "icons/cangjie.svg"
+
+# 纯数据插件：无需 wasm 字段，安装即生效。
+# 语言服务器改在 languages/cangjie.toml 内以 [[language-servers]] 声明，以控制
+# fallback 优先级；process:<command> 能力由该语言定义自动派生，不要在此重复声明。
+
+[[contributes.languages]]
+path = "languages/cangjie.toml"
+
+[[contributes.projectGenerators]]
+path = "generators/cangjie.toml"
+
+[[contributes.fileTemplates]]
+id = "cj-main"
+name = "Cangjie Main"
+extension = "cj"
+path = "templates/main.cj"
+
+[[contributes.fileTemplates]]
+id = "cj-class"
+name = "Cangjie Class"
+extension = "cj"
+path = "templates/class.cj"
+variables = [{ name = "TYPE", prompt = "Class name" }]
+
+[[contributes.snippets]]
+language = "cangjie"
+path = "snippets/cangjie.json"
+
+[[contributes.fileIcons]]
+id = "cangjie"
+patterns = ["*.cj"]
+icon = "icons/cangjie.svg"
+
+# 两个语言服务器已迁移到 languages/cangjie.toml 的 [[language-servers]]，
+# 以形成「一次只运行一个」的 fallback 链（analyzer 主，官方兜底）。

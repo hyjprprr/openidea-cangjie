@@ -1,0 +1,15 @@
+# Build artifacts
+dist/
+target/
+*.wasm
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local secrets / env
+.env
+.env.local
