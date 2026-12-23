@@ -28,11 +28,11 @@ required = [
 ]
 
 [[contributes.commands]]
-id = "reddy.cangjie.installAnalyzer"
+id = "hyjprprr.cangjie.install-analyzer"
 title = "Cangjie: Install Analyzer from GitHub"
 
 [[contributes.commands]]
-id = "reddy.cangjie.openReleasePage"
+id = "hyjprprr.cangjie.open-release-page"
 title = "Cangjie: Open Analyzer Releases"
 
 [[contributes.providers]]

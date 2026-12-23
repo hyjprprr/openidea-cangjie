@@ -17,8 +17,8 @@ use std::io::Read;
 const REPO: &str = "hyjprprr/cangjie-analyzer";
 const RELEASES_URL: &str = "https://github.com/hyjprprr/cangjie-analyzer/releases/latest";
 const API_URL: &str = "https://api.github.com/repos/hyjprprr/cangjie-analyzer/releases/latest";
-const INSTALL_COMMAND: &str = "reddy.cangjie.installAnalyzer";
-const RELEASE_PAGE_COMMAND: &str = "reddy.cangjie.openReleasePage";
+const INSTALL_COMMAND: &str = "hyjprprr.cangjie.install-analyzer";
+const RELEASE_PAGE_COMMAND: &str = "hyjprprr.cangjie.open-release-page";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostOs {
