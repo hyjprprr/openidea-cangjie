@@ -4,11 +4,12 @@ extensions = ["cj"]
 line-comment = "//"
 block-comment = ["/*", "*/"]
 indent = { tab-size = 4, insert-spaces = true }
-# ui-mode = "Scala"：OpenIDEA 的双层高亮中，Lezer 层是唯一能着色
-# string/number/comment/operator 的层。Scala 模式用 interpolationParser 包装，
-# 原生支持三引号多行字符串（"""..."""）和字符串内的 // 不被误判为注释，
-# 语法也比 Rust 更接近仓颉（class/var/注解）。
+# ui-mode = "Scala"：OpenIDEA 的双层高亮中，基础语法层负责着色
+# string/number/comment/operator。Scala 模式用 interpolationParser 包装，
+# 原生支持三引号多行字符串（"""..."""）和字符串内的 // 不被误判为注释。
 # 标识符/关键字/类型的精确着色由 cangjie-analyzer 的 semantic tokens 负责。
+# 注：带下划线与类型后缀的数字字面量（如 1_234_567i64）需 OpenIDEA 内置
+# Cangjie 语法模式（见 d:/workspace/openidea 的 languages.ts）才能整体着色。
 ui-mode = "Scala"
 scratch-template = "main() {\n    println(\"Hello, Cangjie!\")\n}\n$END$"
 

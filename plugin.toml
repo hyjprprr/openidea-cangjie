@@ -7,9 +7,19 @@ engines.openidea = "^1.24"
 categories = ["languages"]
 icon = "icons/cangjie.svg"
 
-# 纯数据插件：无需 wasm 字段，安装即生效。
+# 数据 + 小型 wasm 语法修饰插件：syntax/dist/plugin.wasm 负责把带下划线与类型后缀的
+# 数字字面量整体着色为 --syn-number（OpenIDEA 内置 Scala 流式词法会在 _ 处截断）。
 # 语言服务器改在 languages/cangjie.toml 内以 [[language-servers]] 声明，以控制
 # fallback 优先级；process:<command> 能力由该语言定义自动派生，不要在此重复声明。
+
+wasm = "syntax/dist/plugin.wasm"
+
+[capabilities]
+required = ["editor.read"]
+
+[[contributes.providers]]
+kinds = ["syntax-decorations"]
+languages = ["cangjie"]
 
 [[contributes.languages]]
 path = "languages/cangjie.toml"
