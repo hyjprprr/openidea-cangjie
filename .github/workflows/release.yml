@@ -24,13 +24,11 @@ jobs:
           set -euo pipefail
           mkdir -p syntax/dist
           cp syntax/target/wasm32-wasip2/release/cangjie_syntax.wasm syntax/dist/plugin.wasm
-          version="${GITHUB_REF_NAME#v}"
-          zip -r "reddy.cangjie-${version}.oiplugin" \
+          zip -r "openidea.cangjie-support-${GITHUB_REF_NAME}.oiplugin" \
             plugin.toml LICENSE README.md setup-env.ps1 \
             generators icons languages snippets templates syntax/dist/plugin.wasm
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" "reddy.cangjie-${version}.oiplugin" --generate-notes
+          gh release create "$GITHUB_REF_NAME" "openidea.cangjie-support-${GITHUB_REF_NAME}.oiplugin" --generate-notes
