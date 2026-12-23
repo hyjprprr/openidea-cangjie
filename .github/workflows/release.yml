@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - name: Build wasm
+        run: cargo build --release --target wasm32-wasip2 --manifest-path syntax/Cargo.toml
+      - name: Pack .oiplugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp syntax/target/wasm32-wasip2/release/cangjie_syntax.wasm syntax/dist/plugin.wasm
+          version="${GITHUB_REF_NAME#v}"
+          zip -r "reddy.cangjie-${version}.oiplugin" \
+            plugin.toml LICENSE README.md setup-env.ps1 \
+            generators icons languages snippets templates syntax/dist/plugin.wasm
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "reddy.cangjie-${version}.oiplugin" --generate-notes
