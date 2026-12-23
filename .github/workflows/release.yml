@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update"
+        required: true
+        default: "v0.0.1"
 
 permissions:
   contents: write
@@ -22,13 +28,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          tag="${{ inputs.tag || github.ref_name }}"
           mkdir -p syntax/dist
           cp syntax/target/wasm32-wasip2/release/cangjie_syntax.wasm syntax/dist/plugin.wasm
-          zip -r "openidea.cangjie-support-${GITHUB_REF_NAME}.oiplugin" \
+          zip -r "openidea.cangjie-support-${tag}.oiplugin" \
             plugin.toml LICENSE README.md setup-env.ps1 \
             generators icons languages snippets templates syntax/dist/plugin.wasm
-      - name: Create release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "openidea.cangjie-support-${GITHUB_REF_NAME}.oiplugin" --generate-notes
+          tag="${{ inputs.tag || github.ref_name }}"
+          pkg="openidea.cangjie-support-${tag}.oiplugin"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$pkg" --clobber
+          else
+            gh release create "$tag" "$pkg" --generate-notes
+          fi
