@@ -145,9 +145,13 @@ pub fn run_install_command(id: &str) -> Result<Option<String>, openidea_plugin::
 }
 
 fn get_bytes(url: &str, task: &host::Task) -> Result<Vec<u8>, String> {
+    get_bytes_with_accept(url, "application/vnd.github+json", task)
+}
+
+fn get_bytes_with_accept(url: &str, accept: &str, task: &host::Task) -> Result<Vec<u8>, String> {
     task.report(0, None, Some(&format!("Fetching {url}")));
     let req = HttpRequest::get(url)
-        .header("Accept", "application/vnd.github+json")
+        .header("Accept", accept)
         .header("User-Agent", "openidea-cangjie-plugin");
     let resp = host::fetch(&req).map_err(|e| format!("request failed ({url}): {e}"))?;
     if resp.status != 200 {
@@ -156,18 +160,36 @@ fn get_bytes(url: &str, task: &host::Task) -> Result<Vec<u8>, String> {
     Ok(resp.body)
 }
 
+/// The API asset URL streams the binary after a redirect straight to the CDN;
+/// HTML fallback uses the public `releases/latest/download/<name>` route.
+pub fn asset_url(metadata: &str, name: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(metadata) {
+        let id = v
+            .get("assets")
+            .and_then(|a| a.as_array())
+            .and_then(|assets| assets.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(name)))
+            .and_then(|a| a.get("id"))
+            .and_then(|id| id.as_u64());
+        if let Some(id) = id {
+            return format!("https://api.github.com/repos/{REPO}/releases/assets/{id}");
+        }
+    }
+    format!("{RELEASES_URL}/download/{name}")
+}
+
 fn install_latest() -> Result<String, String> {
     let dir = host::fs::plugin_dir().map_err(|e| format!("plugin directory unavailable: {e}"))?;
     let os = host_os_from_path(&dir);
     let task = host::begin_task("Installing Cangjie Analyzer", true);
 
-    let names = match get_bytes(API_URL, &task) {
+    let (metadata, names) = match get_bytes(API_URL, &task) {
         Ok(body) => {
-            let json = String::from_utf8_lossy(&body);
-            match parse_release_assets(&json) {
+            let json = String::from_utf8_lossy(&body).into_owned();
+            let names = match parse_release_assets(&json) {
                 Ok(names) => names,
                 Err(_) => extract_asset_names_from_html(&json),
-            }
+            };
+            (json, names)
         }
         Err(_) => {
             // Anonymous GitHub API is rate-limited; the releases page HTML still
@@ -179,7 +201,9 @@ fn install_latest() -> Result<String, String> {
                 .and_then(|(_, rest)| rest.split(['"', '?', '#']).next())
                 .ok_or_else(|| format!("no published release at {RELEASES_URL}"))?;
             let expanded = get_bytes(&format!("https://github.com/{REPO}/releases/expanded_assets/{tag}"), &task)?;
-            extract_asset_names_from_html(&String::from_utf8_lossy(&expanded))
+            let list = String::from_utf8_lossy(&expanded).into_owned();
+            let names = extract_asset_names_from_html(&list);
+            (list, names)
         }
     };
 
@@ -190,9 +214,14 @@ fn install_latest() -> Result<String, String> {
             continue;
         }
         task.report(20, Some(100), Some(&format!("Downloading {asset}")));
-        let base = format!("{RELEASES_URL}/download");
-        let gz = get_bytes(&format!("{base}/{asset}"), &task)?;
-        let expected = get_bytes(&format!("{base}/{asset}.sha256"), &task)?;
+        // Prefer the API asset endpoint (redirects straight to the CDN); the
+        // github.com/releases/download route can hang behind some proxies.
+        let gz = get_bytes_with_accept(&asset_url(&metadata, &asset), "application/octet-stream", &task)?;
+        let expected = get_bytes_with_accept(
+            &asset_url(&metadata, &format!("{asset}.sha256")),
+            "application/octet-stream",
+            &task,
+        )?;
         let expected = String::from_utf8_lossy(&expected);
         let expected = expected.split_whitespace().next().unwrap_or("");
         if !verify_sha256(&gz, expected) {
@@ -307,6 +336,19 @@ mod tests {
         );
         let html = r#"<a href="/hyjprprr/cangjie-analyzer/releases/download/v0.1.0/cangjie-analyzer-linux-x86_64.gz">x</a>"#;
         assert_eq!(extract_asset_names_from_html(html), vec!["cangjie-analyzer-linux-x86_64.gz"]);
+    }
+
+    #[test]
+    fn prefers_api_asset_url() {
+        let json = r#"{"assets":[{"id":925102716,"name":"cangjie-analyzer-windows-x86_64.gz"}]}"#;
+        assert_eq!(
+            asset_url(json, "cangjie-analyzer-windows-x86_64.gz"),
+            "https://api.github.com/repos/hyjprprr/cangjie-analyzer/releases/assets/925102716"
+        );
+        assert_eq!(
+            asset_url("<html/>", "cangjie-analyzer-windows-x86_64.gz"),
+            "https://github.com/hyjprprr/cangjie-analyzer/releases/latest/download/cangjie-analyzer-windows-x86_64.gz"
+        );
     }
 
     #[test]
