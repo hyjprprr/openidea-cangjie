@@ -13,9 +13,27 @@ icon = "icons/cangjie.svg"
 # fallback 优先级；process:<command> 能力由该语言定义自动派生，不要在此重复声明。
 
 wasm = "syntax/dist/plugin.wasm"
+activation = ["on-startup-finished"]
 
 [capabilities]
-required = ["editor.read"]
+required = [
+    "editor.read",
+    "fs.read:~/.cargo/bin",
+    "fs.write:~/.cargo/bin/cangjie-analyzer.exe",
+    "fs.write:~/.cargo/bin/cangjie-analyzer",
+    "fs.read:~/.cangjie-sdk",
+    "net:api.github.com",
+    "net:github.com",
+    "net:*.githubusercontent.com",
+]
+
+[[contributes.commands]]
+id = "reddy.cangjie.installAnalyzer"
+title = "Cangjie: Install Analyzer from GitHub"
+
+[[contributes.commands]]
+id = "reddy.cangjie.openReleasePage"
+title = "Cangjie: Open Analyzer Releases"
 
 [[contributes.providers]]
 kinds = ["syntax-decorations"]

@@ -4,8 +4,10 @@
 //! theme's `--syn-number` colours, so thousands separators and numeric type suffixes
 //! get one continuous colour without rebuilding OpenIDEA.
 
+mod installer;
+
 use openidea_plugin::{
-    register_plugin,
+    Context, register_plugin,
     syntax_decorations::{SyntaxDecorationRequest, SyntaxDecorations, SyntaxMark, SyntaxNode},
     Error, Invocation, Plugin, Range,
 };
@@ -18,7 +20,15 @@ const NUMBER_LIGHT: &str = "#1750eb";
 struct CangjieSyntax;
 
 impl Plugin for CangjieSyntax {
+    fn activate(&mut self, _: &Context) -> Result<(), Error> {
+        installer::prompt_if_missing();
+        Ok(())
+    }
+
     fn run_command(&mut self, id: &str, _: &Invocation, _: Option<&str>) -> Result<Option<String>, Error> {
+        if installer::is_install_command(id) {
+            return installer::run_install_command(id);
+        }
         Err(Error::NotFound(id.into()))
     }
 }
