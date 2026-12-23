@@ -22,6 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p syntax/dist
           cp syntax/target/wasm32-wasip2/release/cangjie_syntax.wasm syntax/dist/plugin.wasm
           version="${GITHUB_REF_NAME#v}"
           zip -r "reddy.cangjie-${version}.oiplugin" \
