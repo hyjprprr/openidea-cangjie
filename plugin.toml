@@ -36,6 +36,10 @@ title = "Cangjie: Install Analyzer from GitHub"
 id = "hyjprprr.cangjie.open-release-page"
 title = "Cangjie: Open Analyzer Releases"
 
+[[contributes.commands]]
+id = "hyjprprr.cangjie.open-analyzer-permissions"
+title = "Cangjie: Approve Analyzer Permission"
+
 [[contributes.providers]]
 kinds = ["syntax-decorations"]
 languages = ["cangjie"]

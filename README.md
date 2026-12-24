@@ -18,6 +18,8 @@
 - 可选：仓颉 SDK（官方 `LSPServer.exe` 兜底）
 - 构建 wasm：Rust 稳定版与 `wasm32-wasip2` target
 
+下载 `cangjie-analyzer` 后，OpenIDEA 会打开本插件的权限页：请在 `process:cangjie-analyzer` 处选择 `~/.cargo/bin/cangjie-analyzer(.exe)` 并允许，IDE 会自动将激活的语言服务器切换为 `cangjie-analyzer`（无需重启）。也可随时运行命令 `Cangjie: Approve Analyzer Permission` 打开该页面。
+
 ## 权限说明
 
 插件在 `plugin.toml` 中声明的能力均用于以下用途：

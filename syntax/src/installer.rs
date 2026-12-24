@@ -19,6 +19,7 @@ const RELEASES_URL: &str = "https://github.com/hyjprprr/cangjie-analyzer/release
 const API_URL: &str = "https://api.github.com/repos/hyjprprr/cangjie-analyzer/releases/latest";
 const INSTALL_COMMAND: &str = "hyjprprr.cangjie.install-analyzer";
 const RELEASE_PAGE_COMMAND: &str = "hyjprprr.cangjie.open-release-page";
+const APPROVE_COMMAND: &str = "hyjprprr.cangjie.open-analyzer-permissions";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostOs {
@@ -108,7 +109,7 @@ pub fn prompt_if_missing() {
 }
 
 pub fn is_install_command(id: &str) -> bool {
-    id == INSTALL_COMMAND || id == RELEASE_PAGE_COMMAND
+    id == INSTALL_COMMAND || id == RELEASE_PAGE_COMMAND || id == APPROVE_COMMAND
 }
 
 pub fn run_install_command(id: &str) -> Result<Option<String>, openidea_plugin::Error> {
@@ -116,16 +117,27 @@ pub fn run_install_command(id: &str) -> Result<Option<String>, openidea_plugin::
         host::open_url(RELEASES_URL)?;
         return Ok(None);
     }
+    if id == APPROVE_COMMAND {
+        host::open_permissions()?;
+        return Ok(None);
+    }
     if id != INSTALL_COMMAND {
         return Err(openidea_plugin::Error::NotFound(id.into()));
     }
     match install_latest() {
         Ok(msg) => {
+            // The IDE pins an approved binary only when the user selects it;
+            // jump straight to this plugin's permissions so the download can
+            // actually take over as the active Cangjie language server.
+            let _ = host::open_permissions();
             host::notify_with_actions(
                 NotificationLevel::Info,
                 "Cangjie Analyzer installed",
                 &msg,
-                &[NotificationAction::new("Release Page", RELEASE_PAGE_COMMAND)],
+                &[
+                    NotificationAction::new("Approve Analyzer", APPROVE_COMMAND),
+                    NotificationAction::new("Release Page", RELEASE_PAGE_COMMAND),
+                ],
             )
             .ok();
             Ok(Some(msg))
@@ -236,7 +248,7 @@ fn install_latest() -> Result<String, String> {
         host::fs::write_bytes(&target, &exe).map_err(|e| format!("cannot write {target}: {e}"))?;
         task.report(100, Some(100), Some("Done"));
         return Ok(format!(
-            "Installed cangjie-analyzer ({suffix}) at {target}. Restart the Cangjie language server to activate."
+            "Installed cangjie-analyzer ({suffix}) at {target}. Approve `process:cangjie-analyzer` in the permissions page that just opened to activate it as the Cangjie language server."
         ));
     }
     Err(format!("no compatible release asset found at {RELEASES_URL}"))
