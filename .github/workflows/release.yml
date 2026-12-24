@@ -14,34 +14,59 @@ on:
 permissions:
   contents: write
 
+env:
+  OPENIDEA_CLI_VERSION: v0.1.59
+
 jobs:
-  pack:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip2
-      - name: Build wasm
-        run: cargo build --release --target wasm32-wasip2 --manifest-path syntax/Cargo.toml
-      - name: Pack .oiplugin
-        shell: bash
+
+      - name: Install openidea-plugin CLI
         run: |
-          set -euo pipefail
-          tag="${{ inputs.tag || github.ref_name }}"
+          curl -fsSL "https://github.com/l0ng-ai/openidea/releases/download/${OPENIDEA_CLI_VERSION}/openidea-plugin-linux-x86_64.gz" \
+            | gzip -d > "$RUNNER_TEMP/openidea-plugin"
+          chmod +x "$RUNNER_TEMP/openidea-plugin"
+          "$RUNNER_TEMP/openidea-plugin" --version
+
+      - name: Build wasm
+        run: |
+          cargo build --release --target wasm32-wasip2 --manifest-path syntax/Cargo.toml
           mkdir -p syntax/dist
           cp syntax/target/wasm32-wasip2/release/cangjie_syntax.wasm syntax/dist/plugin.wasm
-          zip -r "openidea.cangjie-support-${tag}.oiplugin" \
-            plugin.toml LICENSE README.md setup-env.ps1 \
-            generators icons languages snippets templates syntax/dist/plugin.wasm
+
+      - name: Check plugin
+        run: "$RUNNER_TEMP/openidea-plugin" check
+
+      - name: Restore signing key
+        run: |
+          printf '%s' "${{ secrets.OPENIDEA_PUBLISHER_KEY }}" > hyjprprr.key
+          chmod 600 hyjprprr.key
+
+      - name: Pack signed package
+        run: |
+          "$RUNNER_TEMP/openidea-plugin" pack . --key hyjprprr.key --publisher hyjprprr
+          PKG=$(ls hyjprprr.cangjie-language-support-*.oiplugin)
+          echo "PACKAGE=$PKG" >> "$GITHUB_ENV"
+          echo "SHA256=$(sha256sum "$PKG" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${{ inputs.tag || github.ref_name }}"
-          pkg="openidea.cangjie-support-${tag}.oiplugin"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$pkg" --clobber
+            gh release upload "$tag" "$PACKAGE" --clobber
           else
-            gh release create "$tag" "$pkg" --generate-notes
+            gh release create "$tag" "$PACKAGE" --generate-notes
           fi
+
+      - name: Print registry values
+        run: |
+          echo "package: https://github.com/${{ github.repository }}/releases/download/${{ inputs.tag || github.ref_name }}/${{ env.PACKAGE }}"
+          echo "sha256: ${{ env.SHA256 }}"

@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn os_from_plugin_dir() {
-        assert_eq!(host_os_from_path(r"C:\Users\me\AppData\Roaming\ai.l0ng.openidea\plugins\.data\hyjprprr.cangjie-support\files"), HostOs::Windows);
+        assert_eq!(host_os_from_path(r"C:\Users\me\AppData\Roaming\ai.l0ng.openidea\plugins\.data\hyjprprr.cangjie-language-support\files"), HostOs::Windows);
         assert_eq!(host_os_from_path("/Users/me/Library/Application Support/ai.l0ng.openidea/plugins/.data/reddy.cangjie/files"), HostOs::Mac);
         assert_eq!(host_os_from_path("/home/me/.local/share/ai.l0ng.openidea/plugins/.data/reddy.cangjie/files"), HostOs::Linux);
     }

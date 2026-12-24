@@ -18,6 +18,16 @@
 - 可选：仓颉 SDK（官方 `LSPServer.exe` 兜底）
 - 构建 wasm：Rust 稳定版与 `wasm32-wasip2` target
 
+## 权限说明
+
+插件在 `plugin.toml` 中声明的能力均用于以下用途：
+
+- `net:api.github.com`、`net:github.com`、`net:*.githubusercontent.com`：启动时检测 `cangjie-analyzer`，缺失时查询 `hyjprprr/cangjie-analyzer` 的最新 Release 元数据并下载对应平台的 `.gz` 与 `.sha256` 校验文件（下载前校验 SHA-256 与可执行文件头）。
+- `fs.read:~/.cargo/bin`、`fs.write:~/.cargo/bin/cangjie-analyzer.exe`、`fs.write:~/.cargo/bin/cangjie-analyzer`：检测是否已安装，并把下载的 analyzer 写入该目录（已在 PATH 中）。
+- `fs.read:~/.cangjie-sdk`：检测仓颉 SDK 内是否已有 analyzer，避免重复下载。
+- `editor.read`：`syntax-decorations` provider 的宿主前置要求，用于给 `.cj` 文件提供数字字面量着色。
+- `process:cangjie-analyzer`、`process:LSPServer.exe`：由 `languages/cangjie.toml` 的 `[[language-servers]]` 自动派生，用于启动主语言服务器与官方兜底语言服务器。
+
 ## 安装
 
 把本目录绝对路径写入 `%APPDATA%\ai.l0ng.openidea\plugins\links.json` 的 `paths`，或在 IDE 中通过 `Settings > Plugins > Install Plugin from Disk…` 加载，然后重启 OpenIDEA。
