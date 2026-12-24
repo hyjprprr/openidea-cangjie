@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#1b6ef3"/>
-  <path d="M20 11a6 6 0 1 0 0 10" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>
-  <path d="M24 9v12a4 4 0 0 1-4 4h-3" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 仓颉官方标志图形部分（蓝 + 绿），按比例矢量重绘 -->
+  <path d="M3 2L21 4L20.5 5L14.5 7L9 6.5L9 25.5L14 25L20.5 27L21 28L3 30Z" fill="#2d77ee"/>
+  <path d="M25.5 5L29 5L29 27L25.5 27L19.5 25L20 24L23 24L23 8L20 8L19.5 7Z" fill="#2ee89f"/>
 </svg>
