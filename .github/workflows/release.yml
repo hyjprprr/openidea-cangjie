@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 env:
-  OPENIDEA_CLI_VERSION: v0.1.59
+  OPENIDEA_CLI_VERSION: v0.1.61
 
 jobs:
   release:
