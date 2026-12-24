@@ -41,7 +41,8 @@ jobs:
           cp syntax/target/wasm32-wasip2/release/cangjie_syntax.wasm syntax/dist/plugin.wasm
 
       - name: Check plugin
-        run: "$RUNNER_TEMP/openidea-plugin" check
+        run: |
+          "$RUNNER_TEMP/openidea-plugin" check
 
       - name: Restore signing key
         run: |
