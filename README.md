@@ -10,6 +10,8 @@
 - 兜底语言服务器 `cangjie-lsp`（官方 `LSPServer.exe`）：analyzer 不可用时自动接管，提供编译器级语义能力
 - 启动时检测 `cangjie-analyzer`，缺失时提示并从 GitHub Release 一键下载安装
 - 数字字面量千分位与类型后缀的整体着色（`syntax-decorations` wasm）
+- `cjpm` 运行配置：含 `cjpm.toml` 的项目自动提供 `Cangjie: Build`（`cjpm build`）、`Cangjie: Run`（`cjpm run`）、`Cangjie: Test`（`cjpm test`，结果进入测试树）、`Cangjie: Debug`（`cjpm run -g`，带 CodeLLDB 调试适配器）；支持 `**/cjpm.toml` 递归标记的 IDE 也能在包含多个子模块的目录中列出这些配置
+- `.cj` 文件右键菜单 `Cangjie: Run` / `Cangjie: Debug`：在当前文件所属的 `cjpm.toml` 模块目录打开 IDE 终端执行 `cjpm run` / `cjpm run -g`（与 `cargo run` 一样，仓颉的运行单位是模块而非单个源文件），不要求工作区根目录放 `cjpm.toml`；原生 Run/Debug 按钮需 IDE 内置 `.cj` 上下文运行支持
 
 ## 依赖
 
@@ -29,6 +31,28 @@
 - `fs.read:~/.cangjie-sdk`：检测仓颉 SDK 内是否已有 analyzer，避免重复下载。
 - `editor.read`：`syntax-decorations` provider 的宿主前置要求，用于给 `.cj` 文件提供数字字面量着色。
 - `process:cangjie-analyzer`、`process:LSPServer.exe`：由 `languages/cangjie.toml` 的 `[[language-servers]]` 自动派生，用于启动主语言服务器与官方兜底语言服务器。
+- `process:cjpm`：显式声明的 optional 能力，用于右键 Run/Debug 的终端启动以及 `[[contributes.runConfigurations]]` 的构建、运行、测试与调试配置；需在 **设置 › 插件** 中批准 `cjpm` 的可执行文件（IDE 会固定绝对路径与哈希）。配置由 wasm 扫描项目（含多模块子项目）中的 `cjpm.toml` 动态生成并设置正确的 `cwd`；OHOS 模块的实际构建走 DevEco/Hvigor，上述 `cjpm` 配置面向标准仓颉项目。
+- `process:codelldb`：由 `languages/cangjie.toml` 的 `[debugger]` 自动派生，用于 Debug 启动 DAP 适配器；可在 **设置 › 语言和框架 › 语言服务器** 中安装 CodeLLDB。
+
+## 配置仓颉 SDK（跨平台，无需修改系统环境变量）
+
+不需要先运行 `setup-env.ps1`：OpenIDEA 的 **设置 › 插件** 对每一项 `process:` 权限都提供 **Choose executable…**（可选 Global / Project 作用域），可以直接指定 SDK 中的可执行文件，不依赖 PATH 里是否有 `cjpm` / `LSPServer`：
+
+| 权限 | 推荐选择 |
+| --- | --- |
+| `process:cjpm` | `<Cangjie SDK>/build-tools/tools/bin/cjpm`（Linux/macOS 无 `.exe`） |
+| `process:LSPServer.exe` | `<Cangjie SDK>/build-tools/tools/bin/LSPServer`（名称仅是权限标识，可指向任意平台的可执行文件） |
+| `process:cangjie-analyzer` | 插件自动下载的 `~/.cargo/bin/cangjie-analyzer(.exe)` |
+| `process:codelldb` | 在 **设置 › 语言和框架 › 语言服务器** 中安装 CodeLLDB（仅 Debug 需要） |
+
+右击 `.cj` 文件选 **Cangjie: Run** / **Cangjie: Debug** 会在模块目录的 IDE 终端中执行 `cjpm run` / `cjpm run -g`（后者带调试符号，但不会自动 attach 调试器）；要使用原生断点与单步，需在权限页批准 `process:codelldb`、安装 CodeLLDB，并从 Run/Debug 配置下拉框启动 `Cangjie: Debug`。仓颉 SDK 自带 `cjdb.exe`（LLDB + 仓颉插件）但没有 `lldb-dap`，因此当前用 CodeLLDB 提供原生调试；仓颉字符串、集合类型和协程的变量渲染可能不准确。
+
+若 `cjpm` 构建时提示找不到编译器或动态库，说明启动 IDE 的环境还缺少 SDK 的库目录，按平台执行 SDK 官方脚本后再启动 OpenIDEA：
+
+- Windows：`& "<SDK>/build-tools/envsetup.ps1"`
+- Linux / macOS：`source "<SDK>/build-tools/envsetup.sh"`
+
+也可不碰系统环境，在项目级 `.openidea/run.toml` 或 `.envrc`（direnv）里设置 `CANGJIE_HOME` 与 `PATH`；`setup-env.ps1` 仅作为 Windows 下的一键便捷脚本保留。注意：出于沙箱限制，插件设置只能新增环境变量，不能覆盖 `PATH` 等已有变量，因此可执行文件选择与库路径仍需通过上述方式提供。
 
 ## 安装
 

@@ -1,7 +1,7 @@
 id = "hyjprprr.cangjie-language-support"
 name = "Cangjie Language Support"
 version = "0.0.1"
-description = "仓颉语言支持：项目与文件模板、语法高亮、LSP 诊断与智能补全。"
+description = "仓颉语言支持：项目与文件模板、语法高亮、LSP 诊断与智能补全，以及 cjpm 构建、运行与测试。"
 authors = ["hyjprprr"]
 license = "MIT"
 engines.openidea = "^1.24"
@@ -19,6 +19,7 @@ activation = ["on-startup-finished"]
 [capabilities]
 required = [
     "editor.read",
+    "project.read",
     "fs.read:~/.cargo/bin",
     "fs.write:~/.cargo/bin/cangjie-analyzer.exe",
     "fs.write:~/.cargo/bin/cangjie-analyzer",
@@ -27,6 +28,7 @@ required = [
     "net:github.com",
     "net:*.githubusercontent.com",
 ]
+optional = ["process:cjpm"]
 
 [[contributes.commands]]
 id = "hyjprprr.cangjie.install-analyzer"
@@ -39,6 +41,25 @@ title = "Cangjie: Open Analyzer Releases"
 [[contributes.commands]]
 id = "hyjprprr.cangjie.open-analyzer-permissions"
 title = "Cangjie: Approve Analyzer Permission"
+
+# 插件自带的右键 Run / Debug（在尚未内置 cjpm 上下文运行支持的 IDE 中使用）。
+[[contributes.commands]]
+id = "hyjprprr.cangjie.run"
+title = "Cangjie: Run"
+
+[[contributes.commands]]
+id = "hyjprprr.cangjie.debug"
+title = "Cangjie: Debug"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "hyjprprr.cangjie.run"
+when = "resourceExtname == .cj"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "hyjprprr.cangjie.debug"
+when = "resourceExtname == .cj"
 
 [[contributes.providers]]
 kinds = ["syntax-decorations"]
@@ -71,6 +92,13 @@ path = "snippets/cangjie.json"
 id = "cangjie"
 patterns = ["*.cj"]
 icon = "icons/cangjie.svg"
+
+# cjpm 运行配置：由 syntax/dist/plugin.wasm 扫描项目（含子模块）中的 cjpm.toml 动态导出，
+# 为 Build / Run / Test / Debug 分别设置正确的 cwd；使用 optional 能力 process:cjpm
+#（由用户在设置 › 插件中批准并固定绝对路径）。
+# 注意：OHOS 模块的实际构建走 DevEco/Hvigor，这些配置面向标准仓颉项目。
+[[contributes.runConfigurations]]
+files = ["cjpm.toml", "**/cjpm.toml"]
 
 # 两个语言服务器已迁移到 languages/cangjie.toml 的 [[language-servers]]，
 # 以形成「一次只运行一个」的 fallback 链（analyzer 主，官方兜底）。

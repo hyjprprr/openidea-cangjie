@@ -1,20 +1,28 @@
-//! Cangjie syntax decorations: the base Scala stream mode stops `number` tokens at
-//! digit separators (`1_234_567i64` → `1` + `_234_567i64`). This provider extends
-//! those `number` nodes over the contiguous `variableName` / `number` tail using the
-//! theme's `--syn-number` colours, so thousands separators and numeric type suffixes
-//! get one continuous colour without rebuilding OpenIDEA.
+//! Cangjie syntax decorations plus cjpm run configurations.
+//!
+//! The base Scala stream mode stops `number` tokens at digit separators
+//! (`1_234_567i64` → `1` + `_234_567i64`). This provider extends those `number`
+//! nodes over the contiguous `variableName` / `number` tail using the theme's
+//! `--syn-number` colours, and exports cjpm run configurations for each
+//! `cjpm.toml` found in the project (including subprojects).
 
 mod installer;
 
 use openidea_plugin::{
-    Context, register_plugin,
+    Context, Debugger, ExecutionConfigurations, OutputMode, PluginExecutionConfiguration,
+    PluginLaunchConfiguration, PluginRunConfiguration, Project, register_plugin,
     syntax_decorations::{SyntaxDecorationRequest, SyntaxDecorations, SyntaxMark, SyntaxNode},
-    Error, Invocation, Plugin, Range,
+    Error, Invocation, Plugin, Range, host,
 };
+use openidea_plugin::host::Command;
+use std::collections::BTreeSet;
 
 /// Dark / light theme values matching `--syn-number` in OpenIDEA's Islands schemes.
 const NUMBER_DARK: &str = "#2aacb8";
 const NUMBER_LIGHT: &str = "#1750eb";
+const RUN_COMMAND: &str = "hyjprprr.cangjie.run";
+const DEBUG_COMMAND: &str = "hyjprprr.cangjie.debug";
+const MAX_MANIFESTS: usize = 32;
 
 #[derive(Default)]
 struct CangjieSyntax;
@@ -25,11 +33,163 @@ impl Plugin for CangjieSyntax {
         Ok(())
     }
 
-    fn run_command(&mut self, id: &str, _: &Invocation, _: Option<&str>) -> Result<Option<String>, Error> {
+    fn run_command(&mut self, id: &str, inv: &Invocation, _: Option<&str>) -> Result<Option<String>, Error> {
         if installer::is_install_command(id) {
             return installer::run_install_command(id);
         }
-        Err(Error::NotFound(id.into()))
+        match id {
+            RUN_COMMAND => start_run("cjpm-run", false, inv),
+            DEBUG_COMMAND => start_run("cjpm-debug", true, inv),
+            _ => Err(Error::NotFound(id.into())),
+        }
+    }
+}
+
+fn normalize_path(path: &str) -> String {
+    path.replace('\\', "/").trim_end_matches('/').to_owned()
+}
+
+/// Relative prefix (case-insensitive on Windows) of `path` under `root`.
+pub fn relative_dir(path: &str, root: &str) -> Option<String> {
+    let path = normalize_path(path);
+    let root = normalize_path(root);
+    if path.eq_ignore_ascii_case(&root) {
+        return Some(String::new());
+    }
+    let prefix = format!("{root}/");
+    if path.len() > prefix.len() && path[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+        Some(path[prefix.len()..].to_owned())
+    } else {
+        None
+    }
+}
+
+/// Relative directory (from `project.root()`) of the nearest `cjpm.toml` at or above `file`.
+fn nearest_manifest_dir(file: &str, project: &Project) -> Option<String> {
+    let root = project.root().ok()?;
+    let rel = relative_dir(file, &root)?;
+    let mut parts: Vec<&str> = rel.split('/').collect();
+    parts.pop(); // file name
+    loop {
+        let dir = parts.join("/");
+        let candidate = if dir.is_empty() { "cjpm.toml".to_owned() } else { format!("{dir}/cjpm.toml") };
+        if matches!(project.exists(&candidate), Ok(true)) {
+            return Some(dir);
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        parts.pop();
+    }
+}
+
+/// Launches `cjpm` in a keyed IDE terminal rooted at the cjpm module owning the
+/// focused file. Unlike `host::start_run`, this does not depend on dynamic
+/// `runConfigurations` (which the host only refreshes when a declared marker
+/// exists at the workspace root), so it also works in multi-module folders.
+fn start_run(_kind: &str, debug: bool, inv: &Invocation) -> Result<Option<String>, Error> {
+    let file = inv.editor().map(|e| e.path()).unwrap_or_default();
+    let project = host::invoking_project().or_else(|| host::project_of(&file));
+    let cwd = match &project {
+        Some(project) if !file.is_empty() => nearest_manifest_dir(&file, project).ok_or_else(|| {
+            Error::Failed(format!(
+                "No cjpm.toml found above {file}. Cangjie: Run / Debug only works in cjpm projects."
+            ))
+        })?,
+        _ => String::new(),
+    };
+    let cmd = if debug {
+        Command::new("cjpm").args(["run", "-g"])
+    } else {
+        Command::new("cjpm").arg("run")
+    };
+    let (key, title) = if debug { ("cangjie-debug", "Cangjie Debug") } else { ("cangjie-run", "Cangjie Run") };
+    let title = if cwd.is_empty() { title.to_owned() } else { format!("{title} ({cwd})") };
+    host::open_terminal_session_in(key, &title, &cmd, &cwd)?;
+    Ok(None)
+}
+
+fn config_id(kind: &str, rel: &str) -> String {
+    if rel.is_empty() { kind.to_owned() } else { format!("{kind}:{rel}") }
+}
+
+fn config_label(kind: &str, rel: &str) -> String {
+    let title = match kind {
+        "cjpm-build" => "Cangjie: Build",
+        "cjpm-run" => "Cangjie: Run",
+        "cjpm-test" => "Cangjie: Test",
+        _ => "Cangjie: Debug",
+    };
+    if rel.is_empty() { title.to_owned() } else { format!("{title} ({rel})") }
+}
+
+fn execution_config(kind: &str, rel: &str) -> PluginExecutionConfiguration {
+    let (args, debugger, output_mode, test) = match kind {
+        "cjpm-build" => (vec!["build".into()], None, OutputMode::Pipes, false),
+        "cjpm-test" => (vec!["test".into()], None, OutputMode::Pipes, true),
+        "cjpm-debug" => (
+            vec!["run".into(), "-g".into()],
+            Some(Debugger::Launch { language: "cangjie".into() }),
+            OutputMode::Pipes,
+            false,
+        ),
+        _ => (vec!["run".into()], None, OutputMode::Pty, false),
+    };
+    PluginExecutionConfiguration {
+        launch: PluginLaunchConfiguration {
+            config: PluginRunConfiguration {
+                id: config_id(kind, rel),
+                name: config_label(kind, rel),
+                program: "cjpm".into(),
+                args,
+                cwd: if rel.is_empty() { None } else { Some(rel.into()) },
+                test,
+                ..Default::default()
+            },
+            env: Vec::new(),
+            debugger,
+        },
+        output_mode,
+    }
+}
+
+/// Relative directories (from `root`) containing a `cjpm.toml`, root first.
+/// Uses `project.read` via `Project::find_files` / `exists` rather than `host::fs`,
+/// which is restricted to explicitly granted `fs.read:<path>` roots.
+pub fn discover_manifests(root: &str) -> Vec<String> {
+    let Some(project) = host::projects().ok().and_then(|ps| {
+        ps.into_iter()
+            .find(|p| matches!(p.root(), Ok(r) if relative_dir(&r, root).as_deref() == Some("")))
+    }) else {
+        return Vec::new();
+    };
+    let mut dirs = BTreeSet::new();
+    if matches!(project.exists("cjpm.toml"), Ok(true)) {
+        dirs.insert(String::new());
+    }
+    if let Ok(files) = project.find_files("**/cjpm.toml", MAX_MANIFESTS as u32) {
+        for file in files {
+            if let Some(dir) = file.rsplit_once(['/', '\\']).map(|(d, _)| d) {
+                if let Some(rel) = relative_dir(dir, root) {
+                    dirs.insert(rel);
+                }
+            }
+        }
+    }
+    dirs.into_iter().take(MAX_MANIFESTS).collect()
+}
+
+impl ExecutionConfigurations for CangjieSyntax {
+    fn execution_configurations(&mut self, project_root: &str) -> Vec<PluginExecutionConfiguration> {
+        discover_manifests(project_root)
+            .into_iter()
+            .flat_map(|rel| {
+                ["cjpm-build", "cjpm-run", "cjpm-test", "cjpm-debug"]
+                    .into_iter()
+                    .map(move |kind| execution_config(kind, &rel))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 }
 
@@ -75,12 +235,12 @@ impl SyntaxDecorations for CangjieSyntax {
     }
 }
 
-register_plugin!(CangjieSyntax, syntax_decorations);
+register_plugin!(CangjieSyntax, syntax_decorations, execution_configurations);
 
 #[cfg(test)]
 mod tests {
-    use super::extended_number_ranges;
-    use openidea_plugin::{syntax_decorations::SyntaxNode, Position, Range};
+    use super::{config_id, execution_config, extended_number_ranges, relative_dir};
+    use openidea_plugin::{Debugger, OutputMode, syntax_decorations::SyntaxNode, Position, Range};
 
     fn node(name: &str, line: u32, from: u32, to: u32) -> SyntaxNode {
         SyntaxNode {
@@ -109,5 +269,27 @@ mod tests {
             node("variableName", 1, 18, 21),
         ];
         assert!(extended_number_ranges(&nodes).is_empty());
+    }
+
+    #[test]
+    fn debug_configuration_uses_debug_build_and_cangjie_debugger() {
+        let c = execution_config("cjpm-debug", "key-wave");
+        assert_eq!(c.launch.config.id, config_id("cjpm-debug", "key-wave"));
+        assert_eq!(c.launch.config.id, "cjpm-debug:key-wave");
+        assert_eq!(c.launch.config.cwd.as_deref(), Some("key-wave"));
+        assert_eq!(c.launch.config.program, "cjpm");
+        assert_eq!(c.launch.config.args, ["run", "-g"]);
+        assert_eq!(c.launch.debugger, Some(Debugger::Launch { language: "cangjie".into() }));
+        assert_eq!(c.output_mode, OutputMode::Pipes);
+    }
+
+    #[test]
+    fn relative_dir_normalizes_separators_and_drive_case() {
+        assert_eq!(
+            relative_dir(r"D:\Workspace\cangjie\key-wave", "D:/workspace/cangjie"),
+            Some("key-wave".into())
+        );
+        assert_eq!(relative_dir("D:/workspace/cangjie", "D:/workspace/cangjie"), Some(String::new()));
+        assert_eq!(relative_dir("E:/other/key-wave", "D:/workspace/cangjie"), None);
     }
 }

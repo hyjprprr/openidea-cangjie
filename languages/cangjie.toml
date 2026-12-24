@@ -38,4 +38,14 @@ fallback = true
 command = "LSPServer.exe"
 args = []
 root-markers = ["cjpm.toml"]
-install-hint = "Add <Cangjie SDK>/build-tools/tools/bin to PATH (setup-env.ps1), or install the Cangjie SDK."
+install-hint = "Install the Cangjie SDK, then approve its LSPServer executable in Settings › Plugins › process:LSPServer.exe (Choose executable…)."
+
+# DAP 调试适配器：CodeLLDB（IDE 工具注册表可一键安装），配合 `cjpm run -g` 使用。
+# 仓颉 SDK 自带 cjdb.exe（LLDB + 仓颉插件）但没有 lldb-dap，因此先用 codelldb 提供
+# 原生断点 / 单步；仓颉字符串、集合与协程的变量渲染可能不准确。
+[debugger]
+adapter = "codelldb"
+command = "codelldb"
+args = ["--port", "${port}"]
+transport = "tcp"
+install-hint = "Install CodeLLDB in Settings › Languages & Frameworks › Language Servers"
