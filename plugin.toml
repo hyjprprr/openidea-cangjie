@@ -28,7 +28,7 @@ required = [
     "net:github.com",
     "net:*.githubusercontent.com",
 ]
-optional = ["process:cjpm"]
+optional = ["process:cjpm", "process:cangjie-runner.exe", "process:sh"]
 
 [[contributes.commands]]
 id = "hyjprprr.cangjie.install-analyzer"

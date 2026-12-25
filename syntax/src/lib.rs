@@ -9,12 +9,11 @@
 mod installer;
 
 use openidea_plugin::{
-    Context, Debugger, ExecutionConfigurations, OutputMode, PluginExecutionConfiguration,
+    Context, Debugger, ExecutionConfigurations, LogLevel, OutputMode, PluginExecutionConfiguration,
     PluginLaunchConfiguration, PluginRunConfiguration, Project, register_plugin,
     syntax_decorations::{SyntaxDecorationRequest, SyntaxDecorations, SyntaxMark, SyntaxNode},
     Error, Invocation, Plugin, Range, host,
 };
-use openidea_plugin::host::Command;
 use std::collections::BTreeSet;
 
 /// Dark / light theme values matching `--syn-number` in OpenIDEA's Islands schemes.
@@ -83,29 +82,85 @@ fn nearest_manifest_dir(file: &str, project: &Project) -> Option<String> {
     }
 }
 
-/// Launches `cjpm` in a keyed IDE terminal rooted at the cjpm module owning the
-/// focused file. Unlike `host::start_run`, this does not depend on dynamic
-/// `runConfigurations` (which the host only refreshes when a declared marker
-/// exists at the workspace root), so it also works in multi-module folders.
+/// Launches `cjpm` in a terminal tab rooted at the cjpm module owning the
+/// focused file, keeping the tab open after the process exits via a small
+/// cwd-switching launcher (no lingering shell process).
 fn start_run(_kind: &str, debug: bool, inv: &Invocation) -> Result<Option<String>, Error> {
-    let file = inv.editor().map(|e| e.path()).unwrap_or_default();
+    let mut file = inv.editor().map(|e| e.path()).unwrap_or_default();
+    if file.is_empty() {
+        // Command palette / keybinding: there may be no focused editor even when a .cj
+        // tab is open. Menu invocations still carry the clicked file path here.
+        file = inv
+            .selected_paths()
+            .into_iter()
+            .find(|p| p.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("cj")))
+            .unwrap_or_default();
+    }
     let project = host::invoking_project().or_else(|| host::project_of(&file));
-    let cwd = match &project {
-        Some(project) if !file.is_empty() => nearest_manifest_dir(&file, project).ok_or_else(|| {
+    let Some(project) = project else {
+        return Err(Error::Failed("No open project for Cangjie: Run / Debug.".into()));
+    };
+    let cwd = if file.is_empty() {
+        // No file context at all: pick the sole cjpm module, or ask the user to
+        // focus a .cj file when the workspace holds several modules.
+        let root = project.root().unwrap_or_default();
+        let mut dirs = discover_manifests(&root);
+        match dirs.len() {
+            0 => {
+                return Err(Error::Failed(
+                    "No cjpm.toml found in this project. Cangjie: Run / Debug only works in cjpm projects.".into(),
+                ))
+            }
+            1 => dirs.pop().unwrap(),
+            _ => {
+                return Err(Error::Failed(format!(
+                    "Multiple cjpm.toml modules found ({}). Open a .cj file in the target module and retry.",
+                    dirs.join(", ")
+                )))
+            }
+        }
+    } else {
+        nearest_manifest_dir(&file, &project).ok_or_else(|| {
             Error::Failed(format!(
                 "No cjpm.toml found above {file}. Cangjie: Run / Debug only works in cjpm projects."
             ))
-        })?,
-        _ => String::new(),
+        })?
     };
-    let cmd = if debug {
-        Command::new("cjpm").args(["run", "-g"])
-    } else {
-        Command::new("cjpm").arg("run")
+    // Never launch cjpm from the workspace root: it exits immediately with
+    // "the file '.\cjpm.toml' does not exist" and the terminal flashes by.
+    let manifest = if cwd.is_empty() { "cjpm.toml".to_owned() } else { format!("{cwd}/cjpm.toml") };
+    if !matches!(project.exists(&manifest), Ok(true)) {
+        return Err(Error::Failed(format!("{manifest} not found; cannot start cjpm in `{cwd}`.")));
+    }
+    let root = project.root().unwrap_or_default();
+    let abs_dir = if cwd.is_empty() { root } else { format!("{}/{}", root.trim_end_matches(['/', '\\']), cwd) };
+    let mut cjpm_args = vec!["run".to_owned()];
+    if debug {
+        cjpm_args.push("-g".to_owned());
+    }
+    // `host::open_terminal` starts the approved program in the project root and
+    // keeps its terminal tab open after the program exits. A tiny launcher (or
+    // `sh -c ... exec` on Unix) switches to the module directory and runs cjpm,
+    // so the process exits cleanly when cjpm finishes with no lingering shell.
+    let os = host::fs::plugin_dir()
+        .map(|dir| installer::host_os_from_path(&dir))
+        .unwrap_or(installer::HostOs::Windows);
+    let (program, args) = match os {
+        installer::HostOs::Windows => {
+            let mut args = vec![abs_dir.replace('/', "\\")];
+            args.extend(cjpm_args);
+            ("cangjie-runner.exe", args)
+        }
+        installer::HostOs::Mac | installer::HostOs::Linux => {
+            let mut args = vec!["-c".to_owned(), "cd \"$1\" && shift && exec cjpm \"$@\"".to_owned(), "cjpm".to_owned(), abs_dir];
+            args.extend(cjpm_args);
+            ("sh", args)
+        }
     };
-    let (key, title) = if debug { ("cangjie-debug", "Cangjie Debug") } else { ("cangjie-run", "Cangjie Run") };
+    let title = if debug { "Cangjie Debug" } else { "Cangjie Run" };
     let title = if cwd.is_empty() { title.to_owned() } else { format!("{title} ({cwd})") };
-    host::open_terminal_session_in(key, &title, &cmd, &cwd)?;
+    host::log(LogLevel::Info, &format!("cangjie run: {program} {args:?}"));
+    host::open_terminal(&title, program, &args)?;
     Ok(None)
 }
 
