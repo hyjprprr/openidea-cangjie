@@ -208,10 +208,7 @@ fn install_latest() -> Result<String, String> {
             // lists the downloadable assets via the expanded_assets endpoint.
             let html = get_bytes(RELEASES_URL, &task)?;
             let page = String::from_utf8_lossy(&html);
-            let tag = page
-                .split_once("/releases/tag/")
-                .and_then(|(_, rest)| rest.split(['"', '?', '#']).next())
-                .ok_or_else(|| format!("no published release at {RELEASES_URL}"))?;
+            let tag = latest_release_tag(&page).ok_or_else(|| format!("no published release at {RELEASES_URL}"))?;
             let expanded = get_bytes(&format!("https://github.com/{REPO}/releases/expanded_assets/{tag}"), &task)?;
             let list = String::from_utf8_lossy(&expanded).into_owned();
             let names = extract_asset_names_from_html(&list);
@@ -252,6 +249,26 @@ fn install_latest() -> Result<String, String> {
         ));
     }
     Err(format!("no compatible release asset found at {RELEASES_URL}"))
+}
+
+/// Tag of the release shown by GitHub's `releases/latest` page. The page carries
+/// route templates such as `/releases/tag/*name` before the real tag link, so
+/// candidates with template characters are skipped.
+pub fn latest_release_tag(page: &str) -> Option<String> {
+    let needle = "/releases/tag/";
+    let mut rest = page;
+    while let Some(i) = rest.find(needle) {
+        let after = &rest[i + needle.len()..];
+        let end = after
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '?' | '#' | '&' | '\\' | ',' | ')'))
+            .unwrap_or(after.len());
+        let tag = &after[..end];
+        if !tag.is_empty() && !tag.contains(['*', '{', '}', '$', ':']) {
+            return Some(tag.to_owned());
+        }
+        rest = &after[end..];
+    }
+    None
 }
 
 /// Asset names from the GitHub releases API JSON (`assets[].name`).
@@ -348,6 +365,15 @@ mod tests {
         );
         let html = r#"<a href="/hyjprprr/cangjie-analyzer/releases/download/v0.1.0/cangjie-analyzer-linux-x86_64.gz">x</a>"#;
         assert_eq!(extract_asset_names_from_html(html), vec!["cangjie-analyzer-linux-x86_64.gz"]);
+    }
+
+    #[test]
+    fn extracts_latest_tag_past_route_templates() {
+        let page = r#"<meta name="route-pattern" content="/:user_id/:repository/releases/tag/*name">
+            <meta property="og:url" content="/hyjprprr/cangjie-analyzer/releases/tag/v0.0.1" />"#;
+        assert_eq!(latest_release_tag(page), Some("v0.0.1".into()));
+        assert_eq!(latest_release_tag(r#"<a href="/releases/tag/*name">x</a>"#), None);
+        assert_eq!(latest_release_tag("<html></html>"), None);
     }
 
     #[test]
