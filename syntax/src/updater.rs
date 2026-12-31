@@ -80,8 +80,11 @@ pub fn run_update_command() -> Result<Option<String>, Error> {
 /// Fetches the latest release and prompts when a running analyzer is older.
 /// Network errors are logged and otherwise ignored.
 pub fn check_for_update() {
+    // A task extends the call budget beyond the default 5 s, so a slow GitHub
+    // request is logged instead of timing out and crashing the plugin.
+    let task = host::begin_task("Checking Cangjie Analyzer updates", true);
     let Some(current) = running_analyzer_version() else { return };
-    let latest = match installer::fetch_latest_tag(None) {
+    let latest = match installer::fetch_latest_tag(Some(&task)) {
         Ok(tag) => tag,
         Err(e) => {
             host::log(LogLevel::Warn, &format!("cangjie analyzer update check failed: {e}"));
