@@ -1,7 +1,7 @@
 id = "hyjprprr.cangjie-language-support"
 name = "Cangjie Language Support"
-version = "0.0.1"
-description = "仓颉语言支持：项目与文件模板、语法高亮、LSP 诊断与智能补全，以及 cjpm 构建、运行与测试。"
+version = "0.0.2"
+description = "仓颉语言支持：项目与文件模板、语法高亮、LSP 诊断与智能补全，以及 cjpm / cjc 单文件运行与测试。"
 authors = ["hyjprprr"]
 license = "MIT"
 engines.openidea = "^1.24"
@@ -30,7 +30,7 @@ required = [
     "net:*.githubusercontent.com",
     "lsp:cangjie-analyzer",
 ]
-optional = ["process:cjpm", "process:cangjie-runner.exe", "process:sh"]
+optional = ["process:cjpm", "process:powershell.exe", "process:sh"]
 
 [[contributes.commands]]
 id = "hyjprprr.cangjie.install-analyzer"
@@ -68,7 +68,7 @@ command = "hyjprprr.cangjie.debug"
 when = "resourceExtname == .cj"
 
 [[contributes.providers]]
-kinds = ["syntax-decorations"]
+kinds = ["syntax-decorations", "folding"]
 languages = ["cangjie"]
 
 [[contributes.languages]]

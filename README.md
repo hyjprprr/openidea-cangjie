@@ -4,7 +4,7 @@
 
 ## 功能
 
-- `.cj` 文件识别、语法高亮、注释 / 缩进 / 配对规则
+- `.cj` 文件识别、语法高亮、注释 / 缩进 / 配对规则、代码折叠（多行 `{}` 块与 `/* ... */` 块注释）
 - 新建项目生成器（Executable / Library / OHOS module）、`.cj` 文件模板与代码片段
 - 主语言服务器 `cangjie-analyzer`（纯 tree-sitter，不依赖 SDK）：大纲、语义高亮、折叠、定义跳转、引用、悬停、选择范围、补全、行内补全、行内类型/形参名提示、语法错误与未使用 import 诊断、文档级重命名、移除未使用导入快速修复；编辑器内编辑与外部文件变动会实时更新索引；检测到仓颉 SDK 的 `cjfmt` 时还提供格式化/选区格式化
 - 兜底语言服务器 `cangjie-lsp`（官方 `LSPServer.exe`）：analyzer 不可用时自动接管，提供编译器级语义能力
@@ -13,6 +13,7 @@
 - 数字字面量千分位与类型后缀的整体着色（`syntax-decorations` wasm）
 - `cjpm` 运行配置：含 `cjpm.toml` 的项目自动提供 `Cangjie: Build`（`cjpm build`）、`Cangjie: Run`（`cjpm run`）、`Cangjie: Test`（`cjpm test`，结果进入测试树）、`Cangjie: Debug`（`cjpm run -g`，带 CodeLLDB 调试适配器）；支持 `**/cjpm.toml` 递归标记的 IDE 也能在包含多个子模块的目录中列出这些配置
 - `.cj` 文件右键菜单 `Cangjie: Run` / `Cangjie: Debug`：在当前文件所属的 `cjpm.toml` 模块目录打开 IDE 终端执行 `cjpm run` / `cjpm run -g`（与 `cargo run` 一样，仓颉的运行单位是模块而非单个源文件），不要求工作区根目录放 `cjpm.toml`；原生 Run/Debug 按钮需 IDE 内置 `.cj` 上下文运行支持
+- 单文件编译运行：右键的 `.cj` 文件向上找不到 `cjpm.toml` 时，改用 `cjc` 直接编译运行（输出到项目的 `.openidea/cangjie-run/`，Windows 下使用 `--static`）；`Cangjie: Debug` 会加 `-g` 编译并运行（带调试信息，不会自动 attach 调试器）。`cjc` 优先从 `~/.cangjie-sdk/*/cangjie/build-tools/bin/` 自动查找，否则使用 `PATH` 中的 `cjc`
 
 ## 依赖
 
@@ -34,6 +35,7 @@
 - `fs.read:~/.cangjie-sdk`：检测仓颉 SDK 内是否已有 analyzer，避免重复下载。
 - `editor.read`：`syntax-decorations` provider 的宿主前置要求，用于给 `.cj` 文件提供数字字面量着色。
 - `process:cangjie-analyzer`、`process:LSPServer.exe`：由 `languages/cangjie.toml` 的 `[[language-servers]]` 自动派生，用于启动主语言服务器与官方兜底语言服务器。
+- `process:powershell.exe`、`process:sh`：右键 Run / Debug 通过系统命令解释器（Windows PowerShell / Unix `sh`）切到模块或源文件目录执行 `cjpm` / `cjc`，不再需要单独的 runner 可执行文件。
 - `process:cjpm`：显式声明的 optional 能力，用于右键 Run/Debug 的终端启动以及 `[[contributes.runConfigurations]]` 的构建、运行、测试与调试配置；需在 **设置 › 插件** 中批准 `cjpm` 的可执行文件（IDE 会固定绝对路径与哈希）。配置由 wasm 扫描项目（含多模块子项目）中的 `cjpm.toml` 动态生成并设置正确的 `cwd`；OHOS 模块的实际构建走 DevEco/Hvigor，上述 `cjpm` 配置面向标准仓颉项目。
 - `process:codelldb`：由 `languages/cangjie.toml` 的 `[debugger]` 自动派生，用于 Debug 启动 DAP 适配器；可在 **设置 › 语言和框架 › 语言服务器** 中安装 CodeLLDB。
 
