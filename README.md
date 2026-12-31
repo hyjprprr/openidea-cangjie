@@ -6,7 +6,7 @@
 
 - `.cj` 文件识别、语法高亮、注释 / 缩进 / 配对规则
 - 新建项目生成器（Executable / Library / OHOS module）、`.cj` 文件模板与代码片段
-- 主语言服务器 `cangjie-analyzer`（纯 tree-sitter，不依赖 SDK）：大纲、语义高亮、折叠、定义跳转、引用、悬停、选择范围、补全、语法错误与未使用 import 诊断
+- 主语言服务器 `cangjie-analyzer`（纯 tree-sitter，不依赖 SDK）：大纲、语义高亮、折叠、定义跳转、引用、悬停、选择范围、补全、行内补全、行内类型/形参名提示、语法错误与未使用 import 诊断、文档级重命名、移除未使用导入快速修复；编辑器内编辑与外部文件变动会实时更新索引；检测到仓颉 SDK 的 `cjfmt` 时还提供格式化/选区格式化
 - 兜底语言服务器 `cangjie-lsp`（官方 `LSPServer.exe`）：analyzer 不可用时自动接管，提供编译器级语义能力
 - 启动时检测 `cangjie-analyzer`，缺失时提示并从 GitHub Release 一键下载安装
 - 数字字面量千分位与类型后缀的整体着色（`syntax-decorations` wasm）
@@ -53,6 +53,8 @@
 - Linux / macOS：`source "<SDK>/build-tools/envsetup.sh"`
 
 也可不碰系统环境，在项目级 `.openidea/run.toml` 或 `.envrc`（direnv）里设置 `CANGJIE_HOME` 与 `PATH`；`setup-env.ps1` 仅作为 Windows 下的一键便捷脚本保留。注意：出于沙箱限制，插件设置只能新增环境变量，不能覆盖 `PATH` 等已有变量，因此可执行文件选择与库路径仍需通过上述方式提供。
+
+格式化能力由 `cangjie-analyzer` 从 `CANGJIE_HOME` / `DEVECO_CANGJIE_HOME`、`PATH` 或 `~/.cangjie-sdk` 中查找 `cjfmt(.exe)`；找不到时不会声明格式化能力（不影响其他功能）。由于索引是纯语法级的，重命名仅作用于当前文件以避免误改其他文件中的同名符号；行内类型提示仅覆盖字面量可推断类型与已声明的函数返回类型，形参名提示在签名唯一时显示，歧义时留空。
 
 ## 安装
 
