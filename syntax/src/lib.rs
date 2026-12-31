@@ -7,9 +7,10 @@
 //! `cjpm.toml` found in the project (including subprojects).
 
 mod installer;
+mod updater;
 
 use openidea_plugin::{
-    Context, Debugger, ExecutionConfigurations, LogLevel, OutputMode, PluginExecutionConfiguration,
+    Context, Debugger, Event, ExecutionConfigurations, LogLevel, OutputMode, PluginExecutionConfiguration,
     PluginLaunchConfiguration, PluginRunConfiguration, Project, register_plugin,
     syntax_decorations::{SyntaxDecorationRequest, SyntaxDecorations, SyntaxMark, SyntaxNode},
     Error, Invocation, Plugin, Range, host,
@@ -29,12 +30,21 @@ struct CangjieSyntax;
 impl Plugin for CangjieSyntax {
     fn activate(&mut self, _: &Context) -> Result<(), Error> {
         installer::prompt_if_missing();
+        updater::arm_timer();
         Ok(())
     }
 
+    fn handle_events(&mut self, events: &[Event], _: &Invocation) {
+        updater::handle_events(events);
+    }
+
     fn run_command(&mut self, id: &str, inv: &Invocation, _: Option<&str>) -> Result<Option<String>, Error> {
+        host::log(LogLevel::Debug, &format!("cangjie plugin command: {id}"));
         if installer::is_install_command(id) {
             return installer::run_install_command(id);
+        }
+        if updater::is_update_command(id) {
+            return updater::run_update_command();
         }
         match id {
             RUN_COMMAND => start_run("cjpm-run", false, inv),

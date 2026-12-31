@@ -9,6 +9,7 @@
 - 主语言服务器 `cangjie-analyzer`（纯 tree-sitter，不依赖 SDK）：大纲、语义高亮、折叠、定义跳转、引用、悬停、选择范围、补全、行内补全、行内类型/形参名提示、语法错误与未使用 import 诊断、文档级重命名、移除未使用导入快速修复；编辑器内编辑与外部文件变动会实时更新索引；检测到仓颉 SDK 的 `cjfmt` 时还提供格式化/选区格式化
 - 兜底语言服务器 `cangjie-lsp`（官方 `LSPServer.exe`）：analyzer 不可用时自动接管，提供编译器级语义能力
 - 启动时检测 `cangjie-analyzer`，缺失时提示并从 GitHub Release 一键下载安装
+- 定时更新检查：IDE 开启且 `cangjie-analyzer` 正在运行时每 30 分钟查询一次 GitHub 最新 Release，发现新版本会弹窗提示；更新时先通知 analyzer 退出、再替换二进制，随后打开权限页引导重新批准 `process:cangjie-analyzer`；网络失败只写日志不打扰用户
 - 数字字面量千分位与类型后缀的整体着色（`syntax-decorations` wasm）
 - `cjpm` 运行配置：含 `cjpm.toml` 的项目自动提供 `Cangjie: Build`（`cjpm build`）、`Cangjie: Run`（`cjpm run`）、`Cangjie: Test`（`cjpm test`，结果进入测试树）、`Cangjie: Debug`（`cjpm run -g`，带 CodeLLDB 调试适配器）；支持 `**/cjpm.toml` 递归标记的 IDE 也能在包含多个子模块的目录中列出这些配置
 - `.cj` 文件右键菜单 `Cangjie: Run` / `Cangjie: Debug`：在当前文件所属的 `cjpm.toml` 模块目录打开 IDE 终端执行 `cjpm run` / `cjpm run -g`（与 `cargo run` 一样，仓颉的运行单位是模块而非单个源文件），不要求工作区根目录放 `cjpm.toml`；原生 Run/Debug 按钮需 IDE 内置 `.cj` 上下文运行支持
@@ -26,7 +27,9 @@
 
 插件在 `plugin.toml` 中声明的能力均用于以下用途：
 
-- `net:api.github.com`、`net:github.com`、`net:*.githubusercontent.com`：启动时检测 `cangjie-analyzer`，缺失时查询 `hyjprprr/cangjie-analyzer` 的最新 Release 元数据并下载对应平台的 `.gz` 与 `.sha256` 校验文件（下载前校验 SHA-256 与可执行文件头）。
+- `net:api.github.com`、`net:github.com`、`net:*.githubusercontent.com`：启动时检测 `cangjie-analyzer`，缺失时查询 `hyjprprr/cangjie-analyzer` 的最新 Release 元数据并下载对应平台的 `.gz` 与 `.sha256` 校验文件（下载前校验 SHA-256 与可执行文件头）；运行中每 30 分钟查询最新 Release 以检查更新。
+- `lsp:cangjie-analyzer`：向正在运行的 analyzer 发送其扩展请求 `cangjie/version`（查询本地版本）与 `cangjie/stop`（更新前停止旧进程以释放可执行文件）。
+- `storage`：记录已提示过的版本，避免同一版本每 30 分钟重复弹出更新通知。
 - `fs.read:~/.cargo/bin`、`fs.write:~/.cargo/bin/cangjie-analyzer.exe`、`fs.write:~/.cargo/bin/cangjie-analyzer`：检测是否已安装，并把下载的 analyzer 写入该目录（已在 PATH 中）。
 - `fs.read:~/.cangjie-sdk`：检测仓颉 SDK 内是否已有 analyzer，避免重复下载。
 - `editor.read`：`syntax-decorations` provider 的宿主前置要求，用于给 `.cj` 文件提供数字字面量着色。

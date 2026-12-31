@@ -15,11 +15,11 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 
 const REPO: &str = "hyjprprr/cangjie-analyzer";
-const RELEASES_URL: &str = "https://github.com/hyjprprr/cangjie-analyzer/releases/latest";
-const API_URL: &str = "https://api.github.com/repos/hyjprprr/cangjie-analyzer/releases/latest";
+pub(crate) const RELEASES_URL: &str = "https://github.com/hyjprprr/cangjie-analyzer/releases/latest";
+pub(crate) const API_URL: &str = "https://api.github.com/repos/hyjprprr/cangjie-analyzer/releases/latest";
 const INSTALL_COMMAND: &str = "hyjprprr.cangjie.install-analyzer";
-const RELEASE_PAGE_COMMAND: &str = "hyjprprr.cangjie.open-release-page";
-const APPROVE_COMMAND: &str = "hyjprprr.cangjie.open-analyzer-permissions";
+pub(crate) const RELEASE_PAGE_COMMAND: &str = "hyjprprr.cangjie.open-release-page";
+pub(crate) const APPROVE_COMMAND: &str = "hyjprprr.cangjie.open-analyzer-permissions";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostOs {
@@ -156,12 +156,10 @@ pub fn run_install_command(id: &str) -> Result<Option<String>, openidea_plugin::
     }
 }
 
-fn get_bytes(url: &str, task: &host::Task) -> Result<Vec<u8>, String> {
-    get_bytes_with_accept(url, "application/vnd.github+json", task)
-}
-
-fn get_bytes_with_accept(url: &str, accept: &str, task: &host::Task) -> Result<Vec<u8>, String> {
-    task.report(0, None, Some(&format!("Fetching {url}")));
+fn get_bytes(url: &str, accept: &str, task: Option<&host::Task>) -> Result<Vec<u8>, String> {
+    if let Some(task) = task {
+        task.report(0, None, Some(&format!("Fetching {url}")));
+    }
     let req = HttpRequest::get(url)
         .header("Accept", accept)
         .header("User-Agent", "openidea-cangjie-plugin");
@@ -170,6 +168,86 @@ fn get_bytes_with_accept(url: &str, accept: &str, task: &host::Task) -> Result<V
         return Err(format!("{url} returned HTTP {}", resp.status));
     }
     Ok(resp.body)
+}
+
+struct Release {
+    metadata: String,
+    names: Vec<String>,
+    tag: Option<String>,
+}
+
+fn fetch_release(task: Option<&host::Task>) -> Result<Release, String> {
+    match get_bytes(API_URL, "application/vnd.github+json", task) {
+        Ok(body) => {
+            let json = String::from_utf8_lossy(&body).into_owned();
+            let names = match parse_release_assets(&json) {
+                Ok(names) => names,
+                Err(_) => extract_asset_names_from_html(&json),
+            };
+            let tag = parse_release_tag(&json);
+            Ok(Release { metadata: json, names, tag })
+        }
+        Err(api_err) => {
+            // Anonymous GitHub API is rate-limited; the releases page HTML still
+            // lists the downloadable assets via the expanded_assets endpoint.
+            let html = get_bytes(RELEASES_URL, "text/html", task).map_err(|e| format!("{api_err}; {e}"))?;
+            let page = String::from_utf8_lossy(&html);
+            let tag = latest_release_tag(&page).ok_or_else(|| format!("no published release at {RELEASES_URL}"))?;
+            let expanded = get_bytes(
+                &format!("https://github.com/{REPO}/releases/expanded_assets/{tag}"),
+                "text/html",
+                task,
+            )?;
+            let list = String::from_utf8_lossy(&expanded).into_owned();
+            let names = extract_asset_names_from_html(&list);
+            Ok(Release { metadata: list, names, tag: Some(tag) })
+        }
+    }
+}
+
+fn parse_release_tag(json: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("tag_name").and_then(|t| t.as_str()).map(str::to_owned))
+}
+
+/// Latest published release tag, or the fetch/parse error (for the periodic update check).
+pub(crate) fn fetch_latest_tag(task: Option<&host::Task>) -> Result<String, String> {
+    fetch_release(task)?.tag.ok_or_else(|| format!("no release tag at {RELEASES_URL}"))
+}
+
+/// Download and verify the newest analyzer for `os` without touching the installed copy.
+pub(crate) fn prepare_latest(os: HostOs, task: &host::Task) -> Result<(Option<String>, String, Vec<u8>), String> {
+    let release = fetch_release(Some(task))?;
+    let tag = release.tag.clone();
+    for suffix in asset_candidates(os) {
+        let asset = format!("cangjie-analyzer-{suffix}.gz");
+        if !release.names.iter().any(|n| n == &asset) {
+            continue;
+        }
+        task.report(20, Some(100), Some(&format!("Downloading {asset}")));
+        // Prefer the API asset endpoint (redirects straight to the CDN); the
+        // github.com/releases/download route can hang behind some proxies.
+        let gz = get_bytes(&asset_url(&release.metadata, &asset), "application/octet-stream", Some(task))?;
+        let expected = get_bytes(
+            &asset_url(&release.metadata, &format!("{asset}.sha256")),
+            "application/octet-stream",
+            Some(task),
+        )?;
+        let expected = String::from_utf8_lossy(&expected);
+        let expected = expected.split_whitespace().next().unwrap_or("");
+        if !verify_sha256(&gz, expected) {
+            return Err(format!("checksum mismatch for {asset}"));
+        }
+        task.report(70, Some(100), Some("Extracting…"));
+        let exe = gunzip(&gz).map_err(|e| format!("cannot decompress {asset}: {e}"))?;
+        if !valid_executable(&exe, suffix) {
+            host::log(LogLevel::Warn, &format!("{asset} does not match {suffix} executable header"));
+            continue;
+        }
+        return Ok((tag, suffix.to_string(), exe));
+    }
+    Err(format!("no compatible release asset found at {RELEASES_URL}"))
 }
 
 /// The API asset URL streams the binary after a redirect straight to the CDN;
@@ -193,62 +271,14 @@ fn install_latest() -> Result<String, String> {
     let dir = host::fs::plugin_dir().map_err(|e| format!("plugin directory unavailable: {e}"))?;
     let os = host_os_from_path(&dir);
     let task = host::begin_task("Installing Cangjie Analyzer", true);
-
-    let (metadata, names) = match get_bytes(API_URL, &task) {
-        Ok(body) => {
-            let json = String::from_utf8_lossy(&body).into_owned();
-            let names = match parse_release_assets(&json) {
-                Ok(names) => names,
-                Err(_) => extract_asset_names_from_html(&json),
-            };
-            (json, names)
-        }
-        Err(_) => {
-            // Anonymous GitHub API is rate-limited; the releases page HTML still
-            // lists the downloadable assets via the expanded_assets endpoint.
-            let html = get_bytes(RELEASES_URL, &task)?;
-            let page = String::from_utf8_lossy(&html);
-            let tag = latest_release_tag(&page).ok_or_else(|| format!("no published release at {RELEASES_URL}"))?;
-            let expanded = get_bytes(&format!("https://github.com/{REPO}/releases/expanded_assets/{tag}"), &task)?;
-            let list = String::from_utf8_lossy(&expanded).into_owned();
-            let names = extract_asset_names_from_html(&list);
-            (list, names)
-        }
-    };
-
+    let (_, suffix, exe) = prepare_latest(os, &task)?;
     let target = install_path(os);
-    for suffix in asset_candidates(os) {
-        let asset = format!("cangjie-analyzer-{suffix}.gz");
-        if !names.iter().any(|n| n == &asset) {
-            continue;
-        }
-        task.report(20, Some(100), Some(&format!("Downloading {asset}")));
-        // Prefer the API asset endpoint (redirects straight to the CDN); the
-        // github.com/releases/download route can hang behind some proxies.
-        let gz = get_bytes_with_accept(&asset_url(&metadata, &asset), "application/octet-stream", &task)?;
-        let expected = get_bytes_with_accept(
-            &asset_url(&metadata, &format!("{asset}.sha256")),
-            "application/octet-stream",
-            &task,
-        )?;
-        let expected = String::from_utf8_lossy(&expected);
-        let expected = expected.split_whitespace().next().unwrap_or("");
-        if !verify_sha256(&gz, expected) {
-            return Err(format!("checksum mismatch for {asset}"));
-        }
-        task.report(70, Some(100), Some("Extracting…"));
-        let exe = gunzip(&gz).map_err(|e| format!("cannot decompress {asset}: {e}"))?;
-        if !valid_executable(&exe, suffix) {
-            host::log(LogLevel::Warn, &format!("{asset} does not match {suffix} executable header"));
-            continue;
-        }
-        host::fs::write_bytes(&target, &exe).map_err(|e| format!("cannot write {target}: {e}"))?;
-        task.report(100, Some(100), Some("Done"));
-        return Ok(format!(
-            "Installed cangjie-analyzer ({suffix}) at {target}. Approve `process:cangjie-analyzer` in the permissions page that just opened to activate it as the Cangjie language server."
-        ));
-    }
-    Err(format!("no compatible release asset found at {RELEASES_URL}"))
+    task.report(85, Some(100), Some("Installing…"));
+    host::fs::write_bytes(&target, &exe).map_err(|e| format!("cannot write {target}: {e}"))?;
+    task.report(100, Some(100), Some("Done"));
+    Ok(format!(
+        "Installed cangjie-analyzer ({suffix}) at {target}. Approve `process:cangjie-analyzer` in the permissions page that just opened to activate it as the Cangjie language server."
+    ))
 }
 
 /// Tag of the release shown by GitHub's `releases/latest` page. The page carries
