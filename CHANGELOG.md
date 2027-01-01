@@ -1,5 +1,11 @@
 # What's New
 
+## 0.0.4
+
+### Security
+
+- Run/Debug PowerShell launchers no longer interpolate project paths into script text. Paths are passed as separate arguments to fixed scripts, so directory names containing quotes (including smart quotes) cannot be interpreted as PowerShell code.
+
 ## 0.0.3
 
 ### Language support

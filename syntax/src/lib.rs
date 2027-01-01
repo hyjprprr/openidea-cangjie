@@ -130,9 +130,10 @@ fn start_run(_kind: &str, debug: bool, inv: &Invocation) -> Result<Option<String
         let plan = plan_single_file(&file, &root, os, &cjc)
             .ok_or_else(|| Error::Failed(format!("Cannot determine the directory of {file}.")))?;
         let (program, args) = if os == installer::HostOs::Windows {
-            let script = windows_single_script(&plan, debug);
-            let script_path = write_windows_script(&format!("cangjie-single-{:08x}.ps1", fnv1a(&plan.source_file)), &script)?;
-            ("powershell.exe".to_owned(), windows_powershell_args(script_path))
+            let script_path = write_windows_script("cangjie-single.ps1", WINDOWS_SINGLE_SCRIPT)?;
+            let mut args = windows_powershell_args(script_path);
+            args.extend(windows_single_args(&plan, debug));
+            ("powershell.exe".to_owned(), args)
         } else {
             single_file_command(&plan, os, debug)
         };
@@ -192,9 +193,10 @@ fn run_cjpm(
     // so the process exits cleanly when cjpm finishes with no lingering shell.
     let (program, args) = match os {
         installer::HostOs::Windows => {
-            let script = windows_cjpm_script(&abs_dir.replace('/', "\\"), debug);
-            let script_path = write_windows_script(&format!("cangjie-cjpm-{:08x}.ps1", fnv1a(&abs_dir)), &script)?;
-            ("powershell.exe".to_owned(), windows_powershell_args(script_path))
+            let script_path = write_windows_script("cangjie-cjpm.ps1", WINDOWS_CJPM_SCRIPT)?;
+            let mut args = windows_powershell_args(script_path);
+            args.extend(windows_cjpm_args(&abs_dir.replace('/', "\\"), debug));
+            ("powershell.exe".to_owned(), args)
         }
         installer::HostOs::Mac | installer::HostOs::Linux => {
             let mut args = vec!["-c".to_owned(), "cd \"$1\" && shift && exec cjpm \"$@\"".to_owned(), "cjpm".to_owned(), abs_dir];
@@ -298,9 +300,42 @@ fn plan_single_file(file: &str, root: &str, os: installer::HostOs, cjc: &str) ->
     })
 }
 
-fn ps_path(path: &str) -> String {
-    format!("'{}'", path.replace('\'', "''"))
+/// Fixed PowerShell scripts. Project paths are never interpolated into the
+/// script text; they are passed as separate process arguments instead. This
+/// avoids PowerShell parsing path characters (such as smart quotes) as code.
+const WINDOWS_CJPM_SCRIPT: &str = r#"param(
+    [Parameter(Position = 0)][string]$Dir,
+    [Parameter(Position = 1)][string]$Mode
+)
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $Dir
+$cjpmArgs = @('run')
+if ($Mode -eq 'debug') { $cjpmArgs += '-g' }
+& cjpm @cjpmArgs
+exit $LASTEXITCODE
+"#;
+
+const WINDOWS_SINGLE_SCRIPT: &str = r#"param(
+    [Parameter(Position = 0)][string]$Dir,
+    [Parameter(Position = 1)][string]$OutDir,
+    [Parameter(Position = 2)][string]$OutName,
+    [Parameter(Position = 3)][string]$Source,
+    [Parameter(Position = 4)][string]$Cjc,
+    [Parameter(Position = 5)][string]$Mode
+)
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $Dir
+if (-not (Test-Path -LiteralPath $OutDir)) {
+    [System.IO.Directory]::CreateDirectory($OutDir) | Out-Null
 }
+$cjcArgs = @('--static', '--output-dir', $OutDir, '-o', $OutName)
+if ($Mode -eq 'debug') { $cjcArgs += '-g' }
+$cjcArgs += $Source
+& $Cjc @cjcArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $OutDir $OutName)
+exit $LASTEXITCODE
+"#;
 
 fn windows_powershell_args(script_path: String) -> Vec<String> {
     vec![
@@ -313,28 +348,19 @@ fn windows_powershell_args(script_path: String) -> Vec<String> {
     ]
 }
 
-fn windows_cjpm_script(dir: &str, debug: bool) -> String {
-    format!(
-        "$ErrorActionPreference = 'Stop'\r\nSet-Location -LiteralPath {}\r\n& cjpm run{}\r\nexit $LASTEXITCODE\r\n",
-        ps_path(dir),
-        if debug { " -g" } else { "" }
-    )
+fn windows_cjpm_args(dir: &str, debug: bool) -> Vec<String> {
+    vec![dir.to_owned(), if debug { "debug".to_owned() } else { "run".to_owned() }]
 }
 
-fn windows_single_script(plan: &SingleFilePlan, debug: bool) -> String {
-    let exe = format!("{}\\{}", plan.out_dir, plan.out_name);
-    format!(
-        "$ErrorActionPreference = 'Stop'\r\nSet-Location -LiteralPath {}\r\nif (-not (Test-Path -LiteralPath {})) {{ New-Item -ItemType Directory -Path {} | Out-Null }}\r\n& {} --static --output-dir {} -o {}{} {}\r\nif ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\r\n& {}\r\nexit $LASTEXITCODE\r\n",
-        ps_path(&plan.source_dir),
-        ps_path(&plan.out_dir),
-        ps_path(&plan.out_dir),
-        ps_path(&plan.cjc),
-        ps_path(&plan.out_dir),
-        ps_path(&plan.out_name),
-        if debug { " -g" } else { "" },
-        ps_path(&plan.source_file),
-        ps_path(&exe),
-    )
+fn windows_single_args(plan: &SingleFilePlan, debug: bool) -> Vec<String> {
+    vec![
+        plan.source_dir.clone(),
+        plan.out_dir.clone(),
+        plan.out_name.clone(),
+        plan.source_file.clone(),
+        plan.cjc.clone(),
+        if debug { "debug".to_owned() } else { "run".to_owned() },
+    ]
 }
 
 fn write_windows_script(name: &str, content: &str) -> Result<String, Error> {
@@ -533,7 +559,8 @@ register_plugin!(CangjieSyntax, syntax_decorations, execution_configurations, la
 mod tests {
     use super::{
         config_id, execution_config, extended_number_ranges, is_cangjie_file, plan_single_file, relative_dir,
-        single_file_command, windows_cjpm_script, windows_single_script,
+        single_file_command, windows_cjpm_args, windows_single_args, WINDOWS_CJPM_SCRIPT,
+        WINDOWS_SINGLE_SCRIPT,
     };
     use crate::installer::HostOs;
     use openidea_plugin::{Debugger, OutputMode, syntax_decorations::SyntaxNode, Position, Range};
@@ -615,15 +642,36 @@ mod tests {
         assert!(plan.out_name.starts_with("hello-") && plan.out_name.ends_with(".exe"));
         assert_eq!(plan.display_name, "hello.cj");
 
-        let script = windows_single_script(&plan, true);
-        assert!(script.contains(r#"Set-Location -LiteralPath 'D:\Work\demo\src'"#));
-        assert!(script.contains("New-Item -ItemType Directory"));
-        assert!(script.contains(r#"& 'D:\sdk\cjc.exe' --static --output-dir"#));
-        assert!(script.contains(" -g "));
-        assert!(script.contains("exit $LASTEXITCODE"));
-        let cjpm = windows_cjpm_script("D:\\Work\\demo", true);
-        assert!(cjpm.contains(r#"Set-Location -LiteralPath 'D:\Work\demo'"#));
-        assert!(cjpm.ends_with("cjpm run -g\r\nexit $LASTEXITCODE\r\n"));
+        assert!(WINDOWS_SINGLE_SCRIPT.contains("Set-Location -LiteralPath $Dir"));
+        assert!(WINDOWS_SINGLE_SCRIPT.contains(r#"& $Cjc @cjcArgs"#));
+        assert!(!WINDOWS_SINGLE_SCRIPT.contains("D:\\"));
+        let args = windows_single_args(&plan, true);
+        assert_eq!(
+            args,
+            [
+                r"D:\Work\demo\src",
+                r"D:\Work\demo\.openidea\cangjie-run",
+                plan.out_name.as_str(),
+                r"D:\Work\demo\src\hello.cj",
+                r"D:\sdk\cjc.exe",
+                "debug",
+            ]
+        );
+        assert!(WINDOWS_CJPM_SCRIPT.contains("Set-Location -LiteralPath $Dir"));
+        assert!(WINDOWS_CJPM_SCRIPT.contains(r#"& cjpm @cjpmArgs"#));
+        assert_eq!(windows_cjpm_args(r"D:\Work\demo", true), [r"D:\Work\demo", "debug"]);
+        assert_eq!(windows_cjpm_args(r"D:\Work\demo", false), [r"D:\Work\demo", "run"]);
+
+        // A directory with smart quotes must never be parsed as PowerShell code:
+        // paths stay in separate arguments for the fixed script.
+        let tricky = "D:/Work/Demo\u{2019}; \u{2019}Docs/hello.cj";
+        let tricky_plan =
+            plan_single_file(tricky, "D:/Work/Demo\u{2019}; \u{2019}Docs", HostOs::Windows, "D:/sdk/cjc.exe")
+                .unwrap();
+        let tricky_args = windows_single_args(&tricky_plan, false);
+        assert_eq!(tricky_args[0], "D:\\Work\\Demo\u{2019}; \u{2019}Docs");
+        assert_eq!(tricky_args[3], "D:\\Work\\Demo\u{2019}; \u{2019}Docs\\hello.cj");
+        assert_eq!(tricky_plan.out_dir, "D:\\Work\\Demo\u{2019}; \u{2019}Docs\\.openidea\\cangjie-run");
 
         let (program, args) = single_file_command(&plan, HostOs::Mac, false);
         assert_eq!(program, "sh");
